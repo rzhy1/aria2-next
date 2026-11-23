@@ -58,7 +58,7 @@ jobs:
         -march=x86-64-v3 -Os -pipe -g0
 
       # 依赖版本号（统一在此修改）
-      EXPAT_VERSION: "2.10.0"
+      EXPAT_VERSION: "2.11.0"
       SQLITE_VERSION: "3.54.1"
       SQLITE_VERSION_NUM: "3540100"
       SQLITE_URL_YEAR: "2026"

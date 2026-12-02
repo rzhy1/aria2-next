@@ -62,9 +62,9 @@ jobs:
       SQLITE_VERSION: "3.54.1"
       SQLITE_VERSION_NUM: "3540100"
       SQLITE_URL_YEAR: "2026"
-      OPENSSL_VERSION: "4.1.0"
+      OPENSSL_VERSION: "4.1.1"
       BOOST_VERSION: "1.92.0"
-      LIBTORRENT_VERSION: "2.1.2"
+      LIBTORRENT_VERSION: "2.1.3"
 
     steps:
       # ---------- 1. 上游更新检测（restore + save 分离，彻底避免双重缓存与 skip 误存） ----------

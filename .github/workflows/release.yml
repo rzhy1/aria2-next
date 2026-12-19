@@ -125,7 +125,7 @@ jobs:
           s = p.read_text(encoding="utf-8")
           replacements = {
               'export RELEASE_CFLAGS="$profile_flags"':
-                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"',
+                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags} ${prefix_flags}"',
               'export RELEASE_LDFLAGS="-Wl,--gc-sections${debug_flags:+ -rdynamic}"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections${debug_flags:+ -rdynamic}}"',
               'export RELEASE_CFLAGS="-mmacosx_version_min=$MACOSX_VERSION_MIN $profile_flags"':
@@ -139,15 +139,15 @@ jobs:
               'export RELEASE_LDFLAGS="-Wl,--gc-sections"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections}"',
               'export RELEASE_CXXFLAGS="$RELEASE_CFLAGS"':
-                  'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS}"',
+                  'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"',
           }
           for old, new in replacements.items():
               if old in s:
                   s = s.replace(old, new)
-          if 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS}"' not in s:
-              raise SystemExit("release-size-profile CXXFLAGS patch verification failed")
-          if s.count('export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"') < 3:
-              raise SystemExit("release-size-profile CFLAGS patch verification failed")
+          if 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"' not in s:
+              raise SystemExit("release-size-profile CXXFLAGS/prefix-map patch verification failed")
+          if s.count('export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags} ${prefix_flags}"') < 3:
+              raise SystemExit("release-size-profile CFLAGS/prefix-map patch verification failed")
           p.write_text(s, encoding="utf-8")
           print("Patched release-size-profile: preserve workflow-provided C/C++/linker flags")
           PYEOF

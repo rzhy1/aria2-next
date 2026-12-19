@@ -132,8 +132,6 @@ jobs:
                   'export RELEASE_CFLAGS="${RELEASE_CFLAGS:--mmacosx-version-min=$MACOSX_VERSION_MIN $profile_flags}"',
               'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,-dead_strip"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--L${PREFIX:-/usr/local}/lib -Wl,-dead_strip}"',
-              'export RELEASE_CFLAGS="$profile_flags"':
-                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"',
               'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,--gc-sections -Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--L${PREFIX:-/usr/local}/lib -Wl,--gc-sections -Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++}"',
               'export RELEASE_LDFLAGS="-Wl,--gc-sections"':
@@ -144,10 +142,15 @@ jobs:
           for old, new in replacements.items():
               if old in s:
                   s = s.replace(old, new)
-          if 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"' not in s:
+          expected_cflags = 'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags} ${prefix_flags}"'
+          expected_cxxflags = 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"'
+          if s.count(expected_cflags) != 3:
+              raise SystemExit(
+                  f"release-size-profile CFLAGS/prefix-map patch verification failed "
+                  f"(expected 3 occurrences, got {s.count(expected_cflags)})"
+              )
+          if s.count(expected_cxxflags) != 1:
               raise SystemExit("release-size-profile CXXFLAGS/prefix-map patch verification failed")
-          if s.count('export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags} ${prefix_flags}"') < 3:
-              raise SystemExit("release-size-profile CFLAGS/prefix-map patch verification failed")
           p.write_text(s, encoding="utf-8")
           print("Patched release-size-profile: preserve workflow-provided C/C++/linker flags")
           PYEOF

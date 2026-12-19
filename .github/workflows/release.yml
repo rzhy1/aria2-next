@@ -13,7 +13,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/workflows/**"
+      - ".github/workflows/release.yml"
 
 permissions:
   contents: write
@@ -26,8 +26,8 @@ jobs:
   build-windows-x64:
     name: Build Windows x64 (Official SuperBuild)
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       FORCE_BUILD: ${{ github.event.inputs.force || '0' }}
       TARGET_PROCESSOR: x86_64
       RUNTIME_PLATFORM: windows-x86_64
@@ -44,6 +44,7 @@ jobs:
       # OpenSSL 裁剪及优化参数（同时参与缓存 Key 哈希计算）
       OPENSSL_BUILD_OPTS: >-
         no-shared no-module no-tests no-docs no-apps no-autoload-config
+        # Keep legacy algorithms required by BitTorrent MSE/PE compatibility.
         enable-legacy
         no-comp no-psk no-nextprotoneg
         no-cmp no-dgram no-cms no-ts no-ct no-srp no-srtp
@@ -55,7 +56,7 @@ jobs:
         no-x942kdf no-x963kdf no-snmpkdf no-srtpkdf
         no-ocb no-multiblock no-rfc3779 no-pinshared
         no-dtls no-quic no-ml-dsa no-ml-kem no-slh-dsa
-        -march=x86-64-v3 -Os -pipe -g0
+        -march=x86-64-v3 -Os -pipe -ffunction-sections -fdata-sections -g0
 
       # 依赖版本号（统一在此修改）
       EXPAT_VERSION: "2.11.0"
@@ -124,13 +125,20 @@ jobs:
           . packaging/dependencies.env
           echo "LLVM_MINGW_VERSION=$LLVM_MINGW_VERSION" >> "$GITHUB_ENV"
           echo "LLVM_MINGW_SHA256=$LLVM_MINGW_SHA256" >> "$GITHUB_ENV"
+          LLVM_MINGW_DIR="${LLVM_MINGW_ARCHIVE%.tar.xz}"
+          LLVM_MINGW_DIR="${LLVM_MINGW_DIR%.tar.gz}"
+          if [[ -z "$LLVM_MINGW_DIR" || "$LLVM_MINGW_DIR" == "$LLVM_MINGW_ARCHIVE" ]]; then
+            echo "::error::Unable to derive LLVM-MinGW directory from archive: $LLVM_MINGW_ARCHIVE"
+            exit 1
+          fi
+          echo "LLVM_MINGW_DIR=$LLVM_MINGW_DIR" >> "$GITHUB_ENV"
 
       - name: Restore LLVM-MinGW toolchain cache
         if: steps.check.outputs.skip != 'true'
         id: llvm-cache
         uses: actions/cache@v6
         with:
-          path: aria2-next/llvm-mingw-${{ env.LLVM_MINGW_VERSION }}-ucrt-ubuntu-22.04-x86_64
+          path: aria2-next/${{ env.LLVM_MINGW_DIR }}
           key: llvm-mingw-${{ runner.os }}-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
 
       - name: Preserve configured release flags
@@ -148,7 +156,7 @@ jobs:
               'export RELEASE_LDFLAGS="-Wl,--gc-sections${debug_flags:+ -rdynamic}"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections${debug_flags:+ -rdynamic}}"',
               'export RELEASE_CFLAGS="-mmacosx_version_min=$MACOSX_VERSION_MIN $profile_flags"':
-                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:--mmacosx-version-min=$MACOSX_VERSION_MIN $profile_flags}"',
+                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:--mmacosx-version-min=$MACOSX_VERSION_MIN $profile_flags} ${prefix_flags}"',
               'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,-dead_strip"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--L${PREFIX:-/usr/local}/lib -Wl,-dead_strip}"',
               'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,--gc-sections -Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++"':
@@ -156,7 +164,7 @@ jobs:
               'export RELEASE_LDFLAGS="-Wl,--gc-sections"':
                   'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections}"',
               'export RELEASE_CXXFLAGS="$RELEASE_CFLAGS"':
-                  'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"',
+                  'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$profile_flags} ${prefix_flags}"',
           }
           for old, new in replacements.items():
               if old in s:
@@ -203,7 +211,7 @@ jobs:
           cd aria2-next
           . packaging/dependencies.env
           . packaging/scripts/common.sh
-          TOOLCHAIN_DIR="$PWD/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
+          TOOLCHAIN_DIR="$PWD/$LLVM_MINGW_DIR"
           if [[ ! -x "$TOOLCHAIN_DIR/bin/x86_64-w64-mingw32-clang" ]]; then
             echo "LLVM-MinGW cache miss; downloading toolchain"
             curl_fetch "$LLVM_MINGW_URL" "$LLVM_MINGW_ARCHIVE" "$LLVM_MINGW_SHA256"
@@ -217,8 +225,7 @@ jobs:
       # ---------- 3. 配置工具链环境变量 ----------
       - name: Configure toolchain
         if: steps.check.outputs.skip != 'true'
-        run: |
-          prefix=x86_64-w64-mingw32
+        run: |          prefix=x86_64-w64-mingw32
           {
             echo "CC=${prefix}-clang"
             echo "CXX=${prefix}-clang++"
@@ -227,11 +234,12 @@ jobs:
             echo "RANLIB=${prefix}-ranlib"
             echo "STRIP=${prefix}-strip"
             echo "OBJDUMP=${prefix}-objdump"
-            echo "OPENSSL_OPTS_HASH=$(printf '%s' "$OPENSSL_BUILD_OPTS" | sha256sum | cut -c1-8)"
+            OPENSSL_CONFIG_HASH=$(printf '%s\n' "$OPENSSL_VERSION" "$LLVM_MINGW_VERSION" "$CC" "$CXX" "$AR" "$RANLIB" "$RC" mingw64 --prefix=/ --openssldir=/etc/ssl --libdir=lib "$OPENSSL_BUILD_OPTS" | sha256sum | cut -c1-16)
+            echo "OPENSSL_OPTS_HASH=$OPENSSL_CONFIG_HASH"
             echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
             echo "CCACHE_COMPILERCHECK=content"
-            echo "CCACHE_MAXSIZE=5G"
+            echo "CCACHE_MAXSIZE=2G"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
           } >> "$GITHUB_ENV"
@@ -441,14 +449,30 @@ jobs:
           if not p.exists():
               raise SystemExit("ERROR: src/bt/Session.cc not found")
 
+          import re
           lines = p.read_text(encoding="utf-8").splitlines(True)
-          kept = [l for l in lines if "prefer_encrypted_connections" not in l]
-
-          if len(kept) == len(lines):
-              print("Skipped: upstream already removed prefer_encrypted_connections")
-          else:
+          assignment = re.compile(
+              r"^\s*[^\n]*\bprefer_encrypted_connections\s*=\s*[^;\n]+;\s*(?://.*)?$"
+          )
+          kept, removed = [], []
+          for line in lines:
+              if assignment.match(line.rstrip("\r\n")):
+                  removed.append(line.rstrip("\r\n"))
+              else:
+                  kept.append(line)
+          leftovers = [line.rstrip("\r\n") for line in kept
+                       if "prefer_encrypted_connections" in line]
+          if leftovers:
+              raise SystemExit(
+                  "ERROR: unrecognized prefer_encrypted_connections occurrence(s); "
+                  f"refusing unsafe deletion: {leftovers!r}"
+              )
+          if removed:
+              for line in removed:
+                  print(f"Removed obsolete setting: {line.strip()}")
               p.write_text("".join(kept), encoding="utf-8")
-              print(f"Patched: removed {len(lines) - len(kept)} line(s)")
+          else:
+              print("Skipped: upstream already removed prefer_encrypted_connections")
           PYEOF
 
           # C. 并行下载并覆盖升级核心依赖（curl 重试 + 原生 tar 精确解压）
@@ -485,11 +509,12 @@ jobs:
 
               try:
                   subprocess.run(
-                      ["curl", "-fSL", "--retry", "3", "--retry-delay", "2", "-A", "Mozilla/5.0 (CI-Build)", "-o", archive_path, url],
+                      ["curl", "-fSL", "--connect-timeout", "15", "--max-time", "300", "--retry", "3", "--retry-delay", "2", "-A", "Mozilla/5.0 (CI-Build)", "-o", archive_path, url],
                       check=True
                   )
 
-                  shutil.rmtree(target_dir, ignore_errors=True)
+                  if os.path.exists(target_dir):
+                      shutil.rmtree(target_dir)
                   os.makedirs(target_dir, exist_ok=True)
 
                   tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"
@@ -554,7 +579,14 @@ jobs:
               s = re.sub(r'^OPENSSL_VERSION=.*$',    f'OPENSSL_VERSION={OPENSSL_VERSION}',       s, flags=re.M)
               s = re.sub(r'^BOOST_VERSION=.*$',      f'BOOST_VERSION={BOOST_VERSION}',           s, flags=re.M)
               s = re.sub(r'^LIBTORRENT_VERSION=.*$', f'LIBTORRENT_VERSION={LIBTORRENT_VERSION}', s, flags=re.M)
-              s += f"\nLIBCURL_VERSION={LIBCURL_VERSION}\n" if "LIBCURL_VERSION=" not in s else ""
+              curl_key = re.compile(r"^LIBCURL_VERSION=.*$", re.M)
+              curl_matches = list(curl_key.finditer(s))
+              if len(curl_matches) > 1:
+                  raise SystemExit("ERROR: duplicate LIBCURL_VERSION entries in packaging/dependencies.env")
+              if curl_matches:
+                  s = curl_key.sub(f"LIBCURL_VERSION={LIBCURL_VERSION}", s)
+              else:
+                  s = s.rstrip("\r\n") + f"\nLIBCURL_VERSION={LIBCURL_VERSION}\n"
               env_file.write_text(s, encoding="utf-8")
               print("[SUCCESS] Updated packaging/dependencies.env with new versions")
           else:
@@ -582,8 +614,7 @@ jobs:
               --prefix=/ \
               --openssldir=/etc/ssl \
               --libdir=lib \
-              --cross-compile-prefix=x86_64-w64-mingw32- \
-              CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib RC=x86_64-w64-mingw32-windres \
+              CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" RC="$RC" \
               $OPENSSL_BUILD_OPTS
             make -j$(nproc) && make DESTDIR="$OPENSSL_CACHE" install_sw
             rm -rf "$OPENSSL_CACHE/share" "$OPENSSL_CACHE/lib/engines-"* "$OPENSSL_CACHE/lib/ossl-modules"
@@ -697,13 +728,12 @@ jobs:
           charconv_root = Path("third_party/boost-charconv")
           if not charconv_root.exists():
               subprocess.run([
-                  "git", "clone", "--depth", "1", "--branch", "boost-1.93.0",
-                  "https://github.com/boostorg/charconv.git", str(charconv_root)
+                  "git", "clone", "--depth", "1", "--branch", f"boost-{os.environ['BOOST_VERSION']}",                  "https://github.com/boostorg/charconv.git", str(charconv_root)
               ], check=True)
           charconv_source = charconv_root / "src/to_chars.cpp"
           charconv_header = charconv_root / "include/boost/charconv/to_chars.hpp"
           if not charconv_source.is_file() or not charconv_header.is_file():
-              raise SystemExit("ERROR: Boost.Charconv 1.93.0 source/header files are missing")
+              raise SystemExit(f"ERROR: Boost.Charconv boost-{os.environ['BOOST_VERSION']} source/header files are missing")
 
           # Compile the out-of-line floating-point to_chars implementation into aria2_core.
           targets = Path("cmake/modules/Targets.cmake")
@@ -863,6 +893,8 @@ jobs:
           build_status=${PIPESTATUS[0]}
           set -e
 
+          ccache --show-stats || true
+
           if [[ "$build_status" -ne 0 ]]; then
             echo "::group::GPAC configure diagnostics"
             while IFS= read -r -d '' log_file; do
@@ -935,7 +967,13 @@ jobs:
           check_version OpenSSL "$OPENSSL_VERSION" "$(read_openssl)"
           check_version Boost "$BOOST_VERSION" "$(read_boost)"
           check_version libtorrent "$LIBTORRENT_VERSION" "$(read_libtorrent)"
-          check_version libcurl "$LIBCURL_VERSION" "$(sed -nE 's/^#[[:space:]]*define[[:space:]]+LIBCURL_VERSION[[:space:]]+"([^"]+)".*/\1/p' third_party/curl/include/curl/curlver.h | head -n1)"
+          check_version libcurl "$LIBCURL_VERSION" "$(sed -nE 's/^#[[:space:]]*define[[:space:]]+LIBCURL_VERSION[[:space:]]+"([^"]+)".*/\1/p' "$INC/curl/curlver.h" | head -n1)"
+          CURL_STATIC_LIB=$(find build/release/dependencies/lib -maxdepth 1 -type f \( -name 'libcurl.a' -o -name 'libcurl*.a' \) -print -quit)
+          if [[ -z "$CURL_STATIC_LIB" ]]; then
+            echo "::error::Installed static libcurl archive not found under build/release/dependencies/lib"
+            exit 1
+          fi
+          echo "Verified installed libcurl archive: $CURL_STATIC_LIB""
 
           echo
           echo "===== Final executable DLL imports ====="
@@ -943,10 +981,19 @@ jobs:
           test -s "$EXE"
           DLL_IMPORTS=$("$OBJDUMP" -p "$EXE" | grep "DLL Name" || true)
           echo "$DLL_IMPORTS"
-          if echo "$DLL_IMPORTS" | grep -iqE 'libwinpthread|libc\+\+|libstdc\+\+|libgcc_s|libssl|libcrypto|libnghttp2|libexpat|libsqlite|libtorrent|libcurl|zlib|avcodec|avformat|avutil|swscale|swresample'; then
-            echo "::error::Unexpected non-system DLL dependency detected"
-            exit 1
-          fi
+          while IFS= read -r import_line; do
+            [[ -z "$import_line" ]] && continue
+            dll="${import_line##*DLL Name: }"
+            dll_lower="${dll,,}"
+            case "$dll_lower" in
+              api-ms-win-*.dll|ext-ms-win-*.dll|ucrtbase.dll|kernel32.dll|ntdll.dll|advapi32.dll|bcrypt.dll|bcryptprimitives.dll|cfgmgr32.dll|comctl32.dll|comdlg32.dll|crypt32.dll|dnsapi.dll|gdi32.dll|imm32.dll|iphlpapi.dll|msvcrt.dll|ole32.dll|oleaut32.dll|rpcrt4.dll|secur32.dll|setupapi.dll|shell32.dll|shlwapi.dll|user32.dll|version.dll|winmm.dll|winhttp.dll|ws2_32.dll|wldap32.dll|normaliz.dll|psapi.dll)
+                ;;
+              *)
+                echo "::error::Unexpected DLL import (not in Windows system allowlist): $dll"
+                exit 1
+                ;;
+            esac
+          done <<< "$DLL_IMPORTS"
 
       - name: Upload build log
         if: failure()

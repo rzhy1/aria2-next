@@ -257,8 +257,7 @@ jobs:
             printf '%s\n' "$OPENSSL_BUILD_OPTS"
           } | sha256sum | cut -c1-20 | {
             read -r hash
-            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"
-            echo "Build cache configuration hash: $hash"
+            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"            echo "Build cache configuration hash: $hash"
           }
 
       - name: Restore compiler cache
@@ -517,8 +516,7 @@ jobs:
                       shutil.rmtree(target_dir)
                   os.makedirs(target_dir, exist_ok=True)
 
-                  tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"
-                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
+                  tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
                   if sub_path:
                       # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
                       with tarfile.open(archive_path, "r:*") as tf:
@@ -777,8 +775,7 @@ jobs:
               before = t
               t = t.replace(
                   'find_package(OpenSSL ${ARIA2_MIN_OPENSSL_VERSION}',
-                  'find_package(OpenSSL'
-              )
+                  'find_package(OpenSSL'              )
               if t != before:
                   dep_mod.write_text(t, encoding="utf-8")
                   print("Patched cmake/modules/Dependencies.cmake (removed OpenSSL version pin)")
@@ -900,7 +897,7 @@ jobs:
             while IFS= read -r -d '' log_file; do
               echo "===== $log_file ====="
               cat "$log_file"
-              printf '\\n'
+              printf '\n'
             done < <(find build/release -type f -path '*/gpac*/config.log' -print0 2>/dev/null)
             echo "::endgroup::"
             exit "$build_status"
@@ -973,7 +970,7 @@ jobs:
             echo "::error::Installed static libcurl archive not found under build/release/dependencies/lib"
             exit 1
           fi
-          echo "Verified installed libcurl archive: $CURL_STATIC_LIB""
+          echo "Verified installed libcurl archive: $CURL_STATIC_LIB"
 
           echo
           echo "===== Final executable DLL imports ====="
@@ -986,7 +983,7 @@ jobs:
             dll="${import_line##*DLL Name: }"
             dll_lower="${dll,,}"
             case "$dll_lower" in
-              api-ms-win-*.dll|ext-ms-win-*.dll|ucrtbase.dll|kernel32.dll|ntdll.dll|advapi32.dll|bcrypt.dll|bcryptprimitives.dll|cfgmgr32.dll|comctl32.dll|comdlg32.dll|crypt32.dll|dnsapi.dll|gdi32.dll|imm32.dll|iphlpapi.dll|msvcrt.dll|ole32.dll|oleaut32.dll|rpcrt4.dll|secur32.dll|setupapi.dll|shell32.dll|shlwapi.dll|user32.dll|version.dll|winmm.dll|winhttp.dll|ws2_32.dll|wldap32.dll|normaliz.dll|psapi.dll)
+              api-ms-win-*.dll|ext-ms-win-*.dll|ucrtbase.dll|kernel32.dll|kernelbase.dll|ntdll.dll|advapi32.dll|bcrypt.dll|bcryptprimitives.dll|cfgmgr32.dll|combase.dll|comctl32.dll|comdlg32.dll|crypt32.dll|cryptbase.dll|dnsapi.dll|gdi32.dll|imm32.dll|iphlpapi.dll|msvcrt.dll|ncrypt.dll|ole32.dll|oleaut32.dll|rpcrt4.dll|secur32.dll|setupapi.dll|shell32.dll|shlwapi.dll|user32.dll|userenv.dll|version.dll|winmm.dll|winhttp.dll|wintrust.dll|ws2_32.dll|wldap32.dll|normaliz.dll|psapi.dll|mswsock.dll|wsock32.dll|dbghelp.dll|powrprof.dll|shfolder.dll)
                 ;;
               *)
                 echo "::error::Unexpected DLL import (not in Windows system allowlist): $dll"

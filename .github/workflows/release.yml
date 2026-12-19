@@ -722,10 +722,11 @@ jobs:
             printf '%d.%d.%d' "$((n / 100000))" "$(((n / 100) % 1000))" "$((n % 100))"
           }
           read_openssl() {
-            sed -nE 's/^# *define OPENSSL_VERSION_STR +"([^"]+)".*/\1/p' "$INC/openssl/opensslv.h" | head -n1
+            sed -nE 's/^# *define OPENSSL_VERSION_STR +"OpenSSL ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$INC/openssl/opensslv.h" | head -n1
           }
           read_libtorrent() {
-            grep -m1 -oP '#define\s+LIBTORRENT_VERSION\s+"\K[0-9.]+' "$INC/libtorrent/version.hpp"
+            grep -m1 -oP '#define\s+LIBTORRENT_VERSION\s+"\K[0-9.]+' "$INC/libtorrent/version.hpp" \
+              | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/'
           }
 
           check_version() {

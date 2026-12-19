@@ -64,6 +64,7 @@ jobs:
       NGHTTP2_VERSION: "1.71.0"
       SQLITE_VERSION: "3.55.0"
       SQLITE_VERSION_NUM: "3550000"
+      # SQLite 官方归档 URL 按发布年份分目录；升级版本时同步确认年份。
       SQLITE_URL_YEAR: "2026"
       OPENSSL_VERSION: "4.1.1"
       BOOST_VERSION: "1.93.0"
@@ -170,7 +171,7 @@ jobs:
               if old in s:
                   s = s.replace(old, new)
           expected_cflags = 'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags} ${prefix_flags}"'
-          expected_cxxflags = 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS} ${prefix_flags}"'
+          expected_cxxflags = 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$profile_flags} ${prefix_flags}"'
           if s.count(expected_cflags) != 3:
               raise SystemExit(
                   f"release-size-profile CFLAGS/prefix-map patch verification failed "
@@ -225,7 +226,8 @@ jobs:
       # ---------- 3. 配置工具链环境变量 ----------
       - name: Configure toolchain
         if: steps.check.outputs.skip != 'true'
-        run: |          prefix=x86_64-w64-mingw32
+        run: |
+          prefix=x86_64-w64-mingw32
           {
             echo "CC=${prefix}-clang"
             echo "CXX=${prefix}-clang++"
@@ -257,7 +259,9 @@ jobs:
             printf '%s\n' "$OPENSSL_BUILD_OPTS"
           } | sha256sum | cut -c1-20 | {
             read -r hash
-            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"            echo "Build cache configuration hash: $hash"          }
+            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"
+            echo "Build cache configuration hash: $hash"
+          }
 
       - name: Restore compiler cache
         if: steps.check.outputs.skip != 'true'
@@ -515,8 +519,10 @@ jobs:
                       shutil.rmtree(target_dir)
                   os.makedirs(target_dir, exist_ok=True)
 
-                  tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
-                  if sub_path:                      # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
+                  tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"
+                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
+                  if sub_path:
+                      # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
                       with tarfile.open(archive_path, "r:*") as tf:
                           first = None
                           while True:
@@ -724,7 +730,8 @@ jobs:
           charconv_root = Path("third_party/boost-charconv")
           if not charconv_root.exists():
               subprocess.run([
-                  "git", "clone", "--depth", "1", "--branch", f"boost-{os.environ['BOOST_VERSION']}",                  "https://github.com/boostorg/charconv.git", str(charconv_root)
+                  "git", "clone", "--depth", "1", "--branch", f"boost-{os.environ['BOOST_VERSION']}",
+                  "https://github.com/boostorg/charconv.git", str(charconv_root)
               ], check=True)
           charconv_source = charconv_root / "src/to_chars.cpp"
           charconv_header = charconv_root / "include/boost/charconv/to_chars.hpp"
@@ -773,9 +780,11 @@ jobs:
               before = t
               t = t.replace(
                   'find_package(OpenSSL ${ARIA2_MIN_OPENSSL_VERSION}',
-                  'find_package(OpenSSL'              )
+                  'find_package(OpenSSL'
+              )
               if t != before:
-                  dep_mod.write_text(t, encoding="utf-8")                  print("Patched cmake/modules/Dependencies.cmake (removed OpenSSL version pin)")
+                  dep_mod.write_text(t, encoding="utf-8")
+                  print("Patched cmake/modules/Dependencies.cmake (removed OpenSSL version pin)")
               else:
                   print("Skipped: OpenSSL version pin already removed or anchor not found")
           else:

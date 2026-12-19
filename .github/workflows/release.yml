@@ -412,7 +412,7 @@ jobs:
           LIBTORRENT_VERSION = os.environ["LIBTORRENT_VERSION"]
 
           EXPAT_URL      = f"https://github.com/libexpat/libexpat/releases/download/R_{EXPAT_VERSION.replace('.', '_')}/expat-{EXPAT_VERSION}.tar.gz"
-          ZLIB_URL       = f"https://zlib.net/fossils/zlib-{ZLIB_VERSION}.tar.gz"
+          ZLIB_URL       = f"https://github.com/madler/zlib/releases/download/v{ZLIB_VERSION}/zlib-{ZLIB_VERSION}.tar.xz"
           NGHTTP2_URL    = f"https://github.com/nghttp2/nghttp2/releases/download/v{NGHTTP2_VERSION}/nghttp2-{NGHTTP2_VERSION}.tar.gz"
           SQLITE_URL     = f"https://www.sqlite.org/{SQLITE_URL_YEAR}/sqlite-autoconf-{SQLITE_VERSION_NUM}.tar.gz"
           OPENSSL_URL    = f"https://github.com/openssl/openssl/releases/download/openssl-{OPENSSL_VERSION}/openssl-{OPENSSL_VERSION}.tar.gz"
@@ -421,7 +421,8 @@ jobs:
 
           def download_and_extract(url, target_dir, sub_path=None):
               print(f"[START] Upgrading {target_dir} from {url} ...")
-              with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tmp_file:
+              archive_suffix = ".tar.xz" if url.endswith(".tar.xz") else ".tar.gz"
+              with tempfile.NamedTemporaryFile(suffix=archive_suffix, delete=False) as tmp_file:
                   archive_path = tmp_file.name
 
               try:
@@ -433,10 +434,11 @@ jobs:
                   shutil.rmtree(target_dir, ignore_errors=True)
                   os.makedirs(target_dir, exist_ok=True)
 
-                  cmd = ["tar", "-xzf", archive_path, "-C", target_dir, "--strip-components=1"]
+                  tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"
+                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
                   if sub_path:
                       # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
-                      with tarfile.open(archive_path, "r:gz") as tf:
+                      with tarfile.open(archive_path, "r:*") as tf:
                           first = None
                           while True:
                               m = tf.next()
@@ -452,7 +454,7 @@ jobs:
                               raise RuntimeError(f"Invalid archive structure: {url}")
                           prefix = "./" if first.name.startswith("./") else ""
                           if prefix:
-                              cmd = ["tar", "-xzf", archive_path, "-C", target_dir, "--strip-components=2"]
+                              cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=2"]
                           cmd.append(f"{prefix}{parts[0]}/{sub_path}")
 
                   subprocess.run(cmd, check=True)

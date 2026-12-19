@@ -121,7 +121,7 @@ jobs:
 
       - name: Read LLVM-MinGW version
         if: steps.check.outputs.skip != 'true'
-        id: llvm-version
+        id: llvm_version
         working-directory: aria2-next
         run: |
           . packaging/dependencies.env
@@ -133,6 +133,7 @@ jobs:
             echo "::error::Unable to derive LLVM-MinGW directory from archive: $LLVM_MINGW_ARCHIVE"
             exit 1
           fi
+          echo "LLVM_MINGW_DIR=$LLVM_MINGW_DIR" >> "$GITHUB_ENV"
           echo "llvm_mingw_dir=$LLVM_MINGW_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Restore LLVM-MinGW toolchain cache
@@ -140,7 +141,7 @@ jobs:
         id: llvm-cache
         uses: actions/cache@v6
         with:
-          path: aria2-next/${{ steps.llvm-version.outputs.llvm_mingw_dir }}
+          path: aria2-next/${{ steps.llvm_version.outputs.llvm_mingw_dir }}
           key: llvm-mingw-${{ runner.os }}-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
 
       - name: Preserve configured release flags
@@ -237,7 +238,7 @@ jobs:
             echo "RANLIB=${prefix}-ranlib"
             echo "STRIP=${prefix}-strip"
             echo "OBJDUMP=${prefix}-objdump"
-            OPENSSL_CONFIG_HASH=$(printf '%s\n' "$OPENSSL_VERSION" "$LLVM_MINGW_VERSION" "$CC" "$CXX" "$AR" "$RANLIB" "$RC" mingw64 --prefix=/ --openssldir=/etc/ssl --libdir=lib "$OPENSSL_BUILD_OPTS" | sha256sum | cut -c1-16)
+            OPENSSL_CONFIG_HASH=$(printf '%s\n' "$OPENSSL_VERSION" "$LLVM_MINGW_VERSION" "${prefix}-clang" "${prefix}-clang++" "${prefix}-ar" "${prefix}-ranlib" "${prefix}-windres" mingw64 --prefix=/ --openssldir=/etc/ssl --libdir=lib "$OPENSSL_BUILD_OPTS" | sha256sum | cut -c1-16)
             echo "OPENSSL_OPTS_HASH=$OPENSSL_CONFIG_HASH"
             echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
@@ -522,28 +523,51 @@ jobs:
 
                   tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"
                   cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
-                  if sub_path:
-                      # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
+                  archive_root = None
+                  archive_prefix = ""
+                  if sub_path or target_dir == "third_party/boost":
+                      # Read the first real archive entry to locate its top-level directory.
                       with tarfile.open(archive_path, "r:*") as tf:
                           first = None
                           while True:
-                              m = tf.next()
-                              if m is None:
+                              member = tf.next()
+                              if member is None:
                                   break
-                              if m.type not in (tarfile.XGLTYPE, tarfile.XHDTYPE) and m.name != "pax_global_header":
-                                  first = m
+                              if member.type not in (tarfile.XGLTYPE, tarfile.XHDTYPE) and member.name != "pax_global_header":
+                                  first = member
                                   break
                           if first is None:
                               raise RuntimeError(f"Empty archive: {url}")
-                          parts = [pt for pt in Path(first.name).parts if pt != "."]
+                          parts = [part for part in Path(first.name).parts if part not in ("", ".")]
                           if not parts:
                               raise RuntimeError(f"Invalid archive structure: {url}")
-                          prefix = "./" if first.name.startswith("./") else ""
-                          if prefix:
-                              cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=2"]
-                          cmd.append(f"{prefix}{parts[0]}/{sub_path}")
+                          archive_root = parts[0]
+                          archive_prefix = "./" if first.name.startswith("./") else ""
+
+                  if sub_path:
+                      strip_components = 1 + len(Path(sub_path).parts)
+                      cmd = [
+                          "tar", tar_flag, archive_path, "-C", target_dir,
+                          f"--strip-components={strip_components}",
+                          f"{archive_prefix}{archive_root}/{sub_path}",
+                      ]
 
                   subprocess.run(cmd, check=True)
+
+                  if target_dir == "third_party/boost":
+                      # Charconv headers and sources come from this exact Boost archive.
+                      charconv_dir = Path("third_party/boost-charconv")
+                      if charconv_dir.exists():
+                          shutil.rmtree(charconv_dir)
+                      charconv_dir.mkdir(parents=True, exist_ok=True)
+                      charconv_subpath = "libs/charconv"
+                      charconv_strip = 1 + len(Path(charconv_subpath).parts)
+                      charconv_cmd = [
+                          "tar", tar_flag, archive_path, "-C", str(charconv_dir),
+                          f"--strip-components={charconv_strip}",
+                          f"{archive_prefix}{archive_root}/{charconv_subpath}",
+                      ]
+                      subprocess.run(charconv_cmd, check=True)
                   print(f"[SUCCESS] Upgraded {target_dir}")
               except Exception as e:
                   print(f"[FAILED] Error upgrading {target_dir}: {e}")
@@ -724,20 +748,14 @@ jobs:
                   raise SystemExit(f"ERROR: H1 self-check failed, missing: {marker}")
           print("H1 self-check passed")
 
-          # The vendored Boost tree contains headers only; fetch the matching
-          # Boost.Charconv component sources at the exact Boost 1.93.0 tag.
-          import subprocess
-
+          # Boost.Charconv is extracted from the same Boost release archive above.
           charconv_root = Path("third_party/boost-charconv")
-          if not charconv_root.exists():
-              subprocess.run([
-                  "git", "clone", "--depth", "1", "--branch", f"boost-{os.environ['BOOST_VERSION']}",
-                  "https://github.com/boostorg/charconv.git", str(charconv_root)
-              ], check=True)
           charconv_source = charconv_root / "src/to_chars.cpp"
           charconv_header = charconv_root / "include/boost/charconv/to_chars.hpp"
           if not charconv_source.is_file() or not charconv_header.is_file():
-              raise SystemExit(f"ERROR: Boost.Charconv boost-{os.environ['BOOST_VERSION']} source/header files are missing")
+              raise SystemExit(
+                  f"ERROR: Boost.Charconv source/header files missing in Boost {os.environ['BOOST_VERSION']} archive"
+              )
 
           # Compile the out-of-line floating-point to_chars implementation into aria2_core.
           targets = Path("cmake/modules/Targets.cmake")

@@ -993,7 +993,7 @@ jobs:
             echo "::error::Installed static libcurl archive not found under build/release/dependencies/lib"
             exit 1
           fi
-          echo "Verified installed libcurl archive: $CURL_STATIC_LIB""
+          echo "Verified installed libcurl archive: $CURL_STATIC_LIB"
 
           echo
           echo "===== Final executable DLL imports ====="

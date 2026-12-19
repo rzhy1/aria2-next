@@ -594,19 +594,39 @@ jobs:
                   subprocess.run(cmd, check=True)
 
                   if target_dir == "third_party/boost":
-                      # Charconv headers and sources come from this exact Boost archive.
+                      # Boost superproject b2-nodocs archive does not reliably include
+                      # the Charconv component sources; fetch the matching component tag.
                       charconv_dir = Path("third_party/boost-charconv")
                       if charconv_dir.exists():
                           shutil.rmtree(charconv_dir)
                       charconv_dir.mkdir(parents=True, exist_ok=True)
-                      charconv_subpath = "libs/charconv"
-                      charconv_strip = 1 + (1 if archive_prefix else 0) + len(Path(charconv_subpath).parts)
-                      charconv_cmd = [
-                          "tar", tar_flag, archive_path, "-C", str(charconv_dir),
-                          f"--strip-components={charconv_strip}",
-                          f"{archive_prefix}{archive_root}/{charconv_subpath}",
+                      charconv_url = f"https://github.com/boostorg/charconv/archive/refs/tags/boost-{BOOST_VERSION}.tar.gz"
+                      with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as charconv_tmp:
+                          charconv_archive = charconv_tmp.name
+                      try:
+                          subprocess.run(
+                              ["curl", "-fSL", "--connect-timeout", "15", "--max-time", "180",
+                               "--retry", "3", "--retry-delay", "2", "-A", "Mozilla/5.0 (CI-Build)",
+                               "-o", charconv_archive, charconv_url],
+                              check=True
+                          )
+                          subprocess.run(
+                              ["tar", "-xzf", charconv_archive, "-C", str(charconv_dir), "--strip-components=1"],
+                              check=True
+                          )
+                      finally:
+                          if os.path.exists(charconv_archive):
+                              os.remove(charconv_archive)
+                      required_charconv_files = [
+                          charconv_dir / "src/to_chars.cpp",
+                          charconv_dir / "include/boost/charconv/to_chars.hpp",
                       ]
-                      subprocess.run(charconv_cmd, check=True)
+                      missing_charconv_files = [str(path) for path in required_charconv_files if not path.is_file()]
+                      if missing_charconv_files:
+                          raise RuntimeError(
+                              f"Boost.Charconv {BOOST_VERSION} archive is incomplete; missing: {missing_charconv_files}"
+                          )
+                      print(f"[SUCCESS] Downloaded Boost.Charconv {BOOST_VERSION} from its matching component tag")
                   print(f"[SUCCESS] Upgraded {target_dir}")
               except Exception as e:
                   print(f"[FAILED] Error upgrading {target_dir}: {e}")

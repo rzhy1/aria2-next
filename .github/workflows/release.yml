@@ -455,12 +455,13 @@ jobs:
 
           import re
           lines = p.read_text(encoding="utf-8").splitlines(True)
-          assignment = re.compile(
-              r"^\s*[^\n]*\bprefer_encrypted_connections\s*=\s*[^;\n]+;\s*(?://.*)?$"
+          obsolete_call = re.compile(
+              r"^\s*pack\.set_bool\(\s*lt::settings_pack::prefer_encrypted_connections"
+              r"\s*,\s*[^;\n]+\);\s*(?://.*)?$"
           )
           kept, removed = [], []
           for line in lines:
-              if assignment.match(line.rstrip("\r\n")):
+              if obsolete_call.match(line.rstrip("\r\n")):
                   removed.append(line.rstrip("\r\n"))
               else:
                   kept.append(line)
@@ -545,7 +546,9 @@ jobs:
                           archive_prefix = "./" if first.name.startswith("./") else ""
 
                   if sub_path:
-                      strip_components = 1 + len(Path(sub_path).parts)
+                      # Strip only the archive root (and optional "./"), preserving the
+                      # selected directory so third_party/boost contains boost/version.hpp.
+                      strip_components = 1 + (1 if archive_prefix else 0)
                       cmd = [
                           "tar", tar_flag, archive_path, "-C", target_dir,
                           f"--strip-components={strip_components}",
@@ -561,7 +564,7 @@ jobs:
                           shutil.rmtree(charconv_dir)
                       charconv_dir.mkdir(parents=True, exist_ok=True)
                       charconv_subpath = "libs/charconv"
-                      charconv_strip = 1 + len(Path(charconv_subpath).parts)
+                      charconv_strip = 1 + (1 if archive_prefix else 0) + len(Path(charconv_subpath).parts)
                       charconv_cmd = [
                           "tar", tar_flag, archive_path, "-C", str(charconv_dir),
                           f"--strip-components={charconv_strip}",
@@ -788,7 +791,7 @@ jobs:
              "BOOST_CHARCONV_NO_LIB" not in t:
               raise SystemExit("ERROR: Boost.Charconv integration self-check failed")
           targets.write_text(t, encoding="utf-8")
-          print("Patched Targets.cmake: compile Boost.Charconv 1.93.0 floating-point to_chars implementation")
+          print(f"Patched Targets.cmake: compile Boost.Charconv {os.environ['BOOST_VERSION']} floating-point to_chars implementation")
 
           if "-DCURL_USE_SCHANNEL=ON" in s2 and "-DCURL_USE_OPENSSL=OFF" in s2:
               print("H2 skipped by design: keeping official Windows Schannel cURL backend")

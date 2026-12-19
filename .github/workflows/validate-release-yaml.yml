@@ -15,3 +15,6 @@ jobs:
       - name: Parse release workflow YAML
         run: |
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml"); puts "release.yml YAML syntax OK"'
+      - name: Validate GitHub Actions workflow schema
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/release.yml

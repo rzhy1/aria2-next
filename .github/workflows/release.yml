@@ -296,7 +296,7 @@ jobs:
           key: openssl-${{ runner.os }}-${{ env.OPENSSL_VERSION }}-llvm-${{ steps.llvm_version.outputs.llvm_mingw_version }}-${{ steps.configure_toolchain.outputs.openssl_opts_hash }}
 
       # ---------- 4. 预编译依赖并打通 SuperBuild ----------
-      - name: Pre-build OpenSSL & nghttp2 & SQLite, patch SuperBuild
+      - name: Patch Console.cc and Session.cc
         if: steps.check.outputs.skip != 'true'
         working-directory: aria2-next
         run: |
@@ -562,7 +562,7 @@ jobs:
                   cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
                   archive_root = None
                   archive_prefix = ""
-                  if sub_path or target_dir == "third_party/boost":
+                  if sub_path:
                       # Read the first real archive entry to locate its top-level directory.
                       with tarfile.open(archive_path, "r:*") as tf:
                           first = None
@@ -1048,6 +1048,62 @@ jobs:
           while IFS= read -r import_line; do
             [[ -z "$import_line" ]] && continue
             dll="${import_line##*DLL Name: }"
+            dll="${dll%
+            case "$dll_lower" in
+              api-ms-win-*.dll|ext-ms-win-*.dll|ucrtbase.dll|kernel32.dll|kernelbase.dll|ntdll.dll|advapi32.dll|bcrypt.dll|bcryptprimitives.dll|cfgmgr32.dll|combase.dll|comctl32.dll|comdlg32.dll|crypt32.dll|cryptbase.dll|dnsapi.dll|gdi32.dll|imm32.dll|iphlpapi.dll|msvcrt.dll|ncrypt.dll|ole32.dll|oleaut32.dll|rpcrt4.dll|secur32.dll|setupapi.dll|shell32.dll|shlwapi.dll|user32.dll|userenv.dll|version.dll|winmm.dll|winhttp.dll|wintrust.dll|ws2_32.dll|wldap32.dll|normaliz.dll|psapi.dll|mswsock.dll|wsock32.dll|dbghelp.dll|powrprof.dll|shfolder.dll)
+                ;;
+              *)
+                echo "::error::Unexpected DLL import (not in Windows system allowlist): $dll"
+                exit 1
+                ;;
+            esac
+          done <<< "$DLL_IMPORTS"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: aria2-next/build.log
+
+      # ---------- 8. 打包与发布 ----------
+      - name: Package binary
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          mkdir -p release
+          cp aria2-next/build/release/aria2-next.exe release/aria2-next.exe
+          test -s release/aria2-next.exe
+
+      - name: Upload artifact
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: aria2-next-windows-x64
+          path: release/aria2-next.exe
+
+      - name: Create Release
+        if: success() && steps.check.outputs.skip != 'true'
+        uses: ncipollo/release-action@v1.21.0
+        with:
+          tag: aria2-next
+          allowUpdates: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          omitDraftDuringUpdate: true
+          omitPrereleaseDuringUpdate: true
+          artifactErrorsFailBuild: true
+          artifacts: release/aria2-next.exe
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Save upstream SHA cache
+        if: success() && steps.check.outputs.sha_changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache
+          key: upstream-sha-${{ runner.os }}-${{ steps.check.outputs.new_sha }}
+        continue-on-error: true
+\r'}"
+            dll="${dll%"${dll##*[![:space:]]}"}"
             dll_lower="${dll,,}"
             case "$dll_lower" in
               api-ms-win-*.dll|ext-ms-win-*.dll|ucrtbase.dll|kernel32.dll|kernelbase.dll|ntdll.dll|advapi32.dll|bcrypt.dll|bcryptprimitives.dll|cfgmgr32.dll|combase.dll|comctl32.dll|comdlg32.dll|crypt32.dll|cryptbase.dll|dnsapi.dll|gdi32.dll|imm32.dll|iphlpapi.dll|msvcrt.dll|ncrypt.dll|ole32.dll|oleaut32.dll|rpcrt4.dll|secur32.dll|setupapi.dll|shell32.dll|shlwapi.dll|user32.dll|userenv.dll|version.dll|winmm.dll|winhttp.dll|wintrust.dll|ws2_32.dll|wldap32.dll|normaliz.dll|psapi.dll|mswsock.dll|wsock32.dll|dbghelp.dll|powrprof.dll|shfolder.dll)

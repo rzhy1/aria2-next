@@ -80,7 +80,11 @@ jobs:
         id: check
         run: |
           mkdir -p .cache
-          NEW_SHA=$(git ls-remote https://github.com/AnInsomniacy/aria2-next.git HEAD | cut -f1)
+          NEW_SHA=$(git ls-remote https://github.com/AnInsomniacy/aria2-next.git HEAD | awk 'NR==1 {print $1}')
+          if [[ ! "$NEW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Failed to resolve a valid upstream commit SHA: '$NEW_SHA'"
+            exit 1
+          fi
           echo "new_sha=$NEW_SHA" >> "$GITHUB_OUTPUT"
           if [ -f .cache/last_sha ]; then
             OLD_SHA=$(cat .cache/last_sha)
@@ -106,9 +110,47 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: AnInsomniacy/aria2-next
-          ref: main
+          ref: ${{ steps.check.outputs.new_sha }}
           submodules: recursive
           path: aria2-next
+
+      - name: Preserve configured release flags
+        if: steps.check.outputs.skip != 'true'
+        working-directory: aria2-next
+        run: |
+          python3 - <<'PYEOF'
+          from pathlib import Path
+
+          p = Path("packaging/scripts/release-size-profile")
+          s = p.read_text(encoding="utf-8")
+          replacements = {
+              'export RELEASE_CFLAGS="$profile_flags"':
+                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"',
+              'export RELEASE_LDFLAGS="-Wl,--gc-sections${debug_flags:+ -rdynamic}"':
+                  'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections${debug_flags:+ -rdynamic}}"',
+              'export RELEASE_CFLAGS="-mmacosx_version_min=$MACOSX_VERSION_MIN $profile_flags"':
+                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:--mmacosx-version-min=$MACOSX_VERSION_MIN $profile_flags}"',
+              'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,-dead_strip"':
+                  'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--L${PREFIX:-/usr/local}/lib -Wl,-dead_strip}"',
+              'export RELEASE_CFLAGS="$profile_flags"':
+                  'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"',
+              'export RELEASE_LDFLAGS="-L${PREFIX:-/usr/local}/lib -Wl,--gc-sections -Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++"':
+                  'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--L${PREFIX:-/usr/local}/lib -Wl,--gc-sections -Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++}"',
+              'export RELEASE_LDFLAGS="-Wl,--gc-sections"':
+                  'export RELEASE_LDFLAGS="${RELEASE_LDFLAGS:--Wl,--gc-sections}"',
+              'export RELEASE_CXXFLAGS="$RELEASE_CFLAGS"':
+                  'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS}"',
+          }
+          for old, new in replacements.items():
+              if old in s:
+                  s = s.replace(old, new, 1)
+          if 'export RELEASE_CXXFLAGS="${RELEASE_CXXFLAGS:-$RELEASE_CFLAGS}"' not in s:
+              raise SystemExit("release-size-profile CXXFLAGS patch verification failed")
+          if 'export RELEASE_CFLAGS="${RELEASE_CFLAGS:-$profile_flags}"' not in s:
+              raise SystemExit("release-size-profile CFLAGS patch verification failed")
+          p.write_text(s, encoding="utf-8")
+          print("Patched release-size-profile: preserve workflow-provided C/C++/linker flags")
+          PYEOF
 
       - name: Install build tools & LLVM-MinGW
         if: steps.check.outputs.skip != 'true'
@@ -662,44 +704,53 @@ jobs:
       - name: Verify dependency versions & static linkage
         if: steps.check.outputs.skip != 'true'
         working-directory: aria2-next
+        shell: bash
         run: |
-          echo "===== [1] Source tree versions ====="
-          echo -n "Expat     : "
-          grep -A2 'project(expat' third_party/expat/CMakeLists.txt 2>/dev/null \
-            | grep -m1 -oP '\d+\.\d+\.\d+' || echo "N/A"
-          echo -n "SQLite    : "
-          grep -m1 -oP '#define\s+SQLITE_VERSION\s+"\K[0-9.]+' third_party/sqlite/sqlite3.h 2>/dev/null || echo "N/A"
-          echo -n "OpenSSL   : "
-          grep -m1 -oP 'OPENSSL_VERSION_TEXT\s+"[^0-9]*\K[0-9][0-9.a-z]*' third_party/openssl/include/openssl/opensslv.h 2>/dev/null || echo "N/A"
-          echo -n "Boost     : "
-          grep -m1 -oP '#define\s+BOOST_VERSION\s+\K[0-9]+' third_party/boost/boost/version.hpp 2>/dev/null \
-            | awk '{printf "%d.%d.%d\n", $1/100000, ($1/100)%1000, $1%100}' || echo "N/A"
-          echo -n "libtorrent: "
-          grep -m1 -oP '#define\s+LIBTORRENT_VERSION\s+"\K[0-9.]+' third_party/libtorrent/include/libtorrent/version.hpp 2>/dev/null || echo "N/A"
-
-          echo
-          echo "===== [2] Installed dependency header versions ====="
+          set -euo pipefail
           INC=build/release/dependencies/include
-          ver() {
-            [ -f "$2" ] || { printf '%-10s: N/A (file not found)\n' "$1"; return; }
-            out="$(eval "$3" 2>/dev/null || true)"
-            printf '%-10s: %s\n' "$1" "${out:-N/A}"
+
+          read_expat() {
+            local major minor micro
+            major=$(awk '/^#define XML_MAJOR_VERSION / {print $3; exit}' "$INC/expat.h")
+            minor=$(awk '/^#define XML_MINOR_VERSION / {print $3; exit}' "$INC/expat.h")
+            micro=$(awk '/^#define XML_MICRO_VERSION / {print $3; exit}' "$INC/expat.h")
+            printf '%s.%s.%s' "$major" "$minor" "$micro"
           }
-          ver Expat "$INC/expat.h" \
-            "sed -nE 's/^#[[:space:]]*define[[:space:]]+XML_(MAJOR|MINOR|MICRO)_VERSION[[:space:]]+([0-9]+).*/\\2/p' \"$INC/expat.h\" | paste -sd. -"
-          ver SQLite "$INC/sqlite3.h" \
-            "grep -m1 -oP '#define\s+SQLITE_VERSION\s+\"\K[0-9.]+' \"$INC/sqlite3.h\""
-          ver OpenSSL "$INC/openssl/opensslv.h" \
-            "grep -m1 -oP 'OPENSSL_VERSION_TEXT\s+\"[^0-9]*\K[0-9][0-9.a-z]*' \"$INC/openssl/opensslv.h\""
-          ver libtorrent "$INC/libtorrent/version.hpp" \
-            "grep -m1 -oP '#define\s+LIBTORRENT_VERSION\s+\"\K[0-9.]+' \"$INC/libtorrent/version.hpp\""
+          read_boost() {
+            local n
+            n=$(awk '/^#define BOOST_VERSION / {print $3; exit}' "$INC/boost/version.hpp")
+            printf '%d.%d.%d' "$((n / 100000))" "$(((n / 100) % 1000))" "$((n % 100))"
+          }
+          read_openssl() {
+            sed -nE 's/^# *define OPENSSL_VERSION_STR +"([^"]+)".*/\1/p' "$INC/openssl/opensslv.h" | head -n1
+          }
+          read_libtorrent() {
+            grep -m1 -oP '#define\s+LIBTORRENT_VERSION\s+"\K[0-9.]+' "$INC/libtorrent/version.hpp"
+          }
+
+          check_version() {
+            local name="$1" expected="$2" actual="$3"
+            printf '%-10s expected=%-12s actual=%s\n' "$name" "$expected" "$actual"
+            if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+              echo "::error::$name version mismatch (expected $expected, got ${actual:-not found})"
+              exit 1
+            fi
+          }
+
+          check_version Expat "$EXPAT_VERSION" "$(read_expat)"
+          check_version SQLite "$SQLITE_VERSION" "$(sed -nE 's/^#define SQLITE_VERSION +"([^"]+)".*/\1/p' "$INC/sqlite3.h" | head -n1)"
+          check_version OpenSSL "$OPENSSL_VERSION" "$(read_openssl)"
+          check_version Boost "$BOOST_VERSION" "$(read_boost)"
+          check_version libtorrent "$LIBTORRENT_VERSION" "$(read_libtorrent)"
 
           echo
-          echo "===== [3] Binary DLL imports ====="
-          DLL_IMPORTS=$("$OBJDUMP" -p build/release/aria2-next.exe | grep "DLL Name" || true)
+          echo "===== Final executable DLL imports ====="
+          EXE=build/release/aria2-next.exe
+          test -s "$EXE"
+          DLL_IMPORTS=$("$OBJDUMP" -p "$EXE" | grep "DLL Name" || true)
           echo "$DLL_IMPORTS"
           if echo "$DLL_IMPORTS" | grep -iqE 'libwinpthread|libc\+\+|libstdc\+\+|libgcc_s|libssl|libcrypto|libnghttp2|libexpat|libsqlite|libtorrent|libcurl|zlib|avcodec|avformat|avutil|swscale|swresample'; then
-            echo "ERROR: Unexpected non-system DLL dependency detected!"
+            echo "::error::Unexpected non-system DLL dependency detected"
             exit 1
           fi
 
@@ -716,7 +767,7 @@ jobs:
         run: |
           mkdir -p release
           cp aria2-next/build/release/aria2-next.exe release/aria2-next.exe
-          "$STRIP" --strip-all --remove-section=.comment --remove-section=.note release/aria2-next.exe
+          test -s release/aria2-next.exe
 
       - name: Upload artifact
         if: steps.check.outputs.skip != 'true'
@@ -727,10 +778,15 @@ jobs:
 
       - name: Create Release
         if: success() && steps.check.outputs.skip != 'true'
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@v1.21.0
         with:
           tag: aria2-next
           allowUpdates: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          omitDraftDuringUpdate: true
+          omitPrereleaseDuringUpdate: true
+          artifactErrorsFailBuild: true
           artifacts: release/aria2-next.exe
           token: ${{ secrets.GITHUB_TOKEN }}
 

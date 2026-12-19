@@ -621,7 +621,7 @@ jobs:
           if not targets.exists():
               raise SystemExit("ERROR: cmake/modules/Targets.cmake not found")
           t = targets.read_text(encoding="utf-8")
-          source_line = '  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/src/to_chars.cpp")'
+          source_line = '  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/src/to_chars.cpp"'
           if "third_party/boost/libs/charconv/src/to_chars.cpp" not in t:
               glob_anchor = 'list(REMOVE_ITEM ARIA2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/app/Main.cc")'
               if glob_anchor not in t:

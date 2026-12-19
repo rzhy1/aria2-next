@@ -486,6 +486,10 @@ jobs:
               print("Skipped: upstream already removed prefer_encrypted_connections")
           PYEOF
 
+      - name: Download and pre-build dependencies
+        if: steps.check.outputs.skip != 'true'
+        working-directory: aria2-next
+        run: |
           # C. 并行下载并覆盖升级核心依赖（curl 重试 + 原生 tar 精确解压）
           python3 - <<'PYEOF'
           import os, re, shutil, subprocess, tarfile, tempfile
@@ -714,6 +718,10 @@ jobs:
           rm -f sqlite3.o
           cd ../..
 
+      - name: Patch SuperBuild and synchronize versions
+        if: steps.check.outputs.skip != 'true'
+        working-directory: aria2-next
+        run: |
           # H. SuperBuild 补丁（括号深度匹配 + 跳过 CMake 注释与引号）
           python3 - <<'PYEOF'
           from pathlib import Path

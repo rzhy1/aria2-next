@@ -534,7 +534,7 @@ jobs:
                               check=True
                           )
                           checksum_text = Path(checksum_path).read_text(encoding="utf-8")
-                          match = re.search(r"(?i)\\b[0-9a-f]{64}\\b", checksum_text)
+                          match = re.search(r"(?i)\b[0-9a-f]{64}\b", checksum_text)
                           if not match:
                               raise RuntimeError(f"Unable to parse Boost SHA256 sidecar: {checksum_text!r}")
                           expected_sha = match.group(0).lower()

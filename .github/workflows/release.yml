@@ -685,6 +685,7 @@ jobs:
           # H. SuperBuild 补丁（括号深度匹配 + 跳过 CMake 注释与引号）
           python3 - <<'PYEOF'
           from pathlib import Path
+          import os
           import re
 
           def replace_external_project(content: str, proj: str) -> str:

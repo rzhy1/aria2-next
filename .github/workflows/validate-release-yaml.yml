@@ -1,0 +1,17 @@
+name: Validate release workflow YAML
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/validate-release-yaml.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parse release workflow YAML
+        run: |
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml"); puts "release.yml YAML syntax OK"'

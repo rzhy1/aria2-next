@@ -764,8 +764,22 @@ jobs:
         working-directory: aria2-next
         shell: bash
         run: |
-          set -eo pipefail
+          set -uo pipefail
+          set +e
           bash packaging/scripts/build-release windows 2>&1 | tee build.log
+          build_status=${PIPESTATUS[0]}
+          set -e
+
+          if [[ "$build_status" -ne 0 ]]; then
+            echo "::group::GPAC configure diagnostics"
+            while IFS= read -r -d '' log_file; do
+              echo "===== $log_file ====="
+              cat "$log_file"
+              printf '\\n'
+            done < <(find build/release -type f -path '*/gpac*/config.log' -print0 2>/dev/null)
+            echo "::endgroup::"
+            exit "$build_status"
+          fi
 
       # ---------- 7. 校验依赖版本与静态链接完整性 ----------
       - name: Verify dependency versions & static linkage

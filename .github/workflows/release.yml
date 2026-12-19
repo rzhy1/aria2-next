@@ -107,7 +107,7 @@ jobs:
             echo "sha_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # ---------- 2. 检出上游与安装 LLVM-MinGW 工具链 ----------
+      # ---------- 2. 检出上游与恢复 LLVM-MinGW 工具链缓存 ----------
       - name: Clone upstream aria2-next (含 submodules)
         if: steps.check.outputs.skip != 'true'
         uses: actions/checkout@v7
@@ -116,6 +116,22 @@ jobs:
           ref: ${{ steps.check.outputs.new_sha }}
           submodules: recursive
           path: aria2-next
+
+      - name: Read LLVM-MinGW version
+        if: steps.check.outputs.skip != 'true'
+        working-directory: aria2-next
+        run: |
+          . packaging/dependencies.env
+          echo "LLVM_MINGW_VERSION=$LLVM_MINGW_VERSION" >> "$GITHUB_ENV"
+          echo "LLVM_MINGW_SHA256=$LLVM_MINGW_SHA256" >> "$GITHUB_ENV"
+
+      - name: Restore LLVM-MinGW toolchain cache
+        if: steps.check.outputs.skip != 'true'
+        id: llvm-cache
+        uses: actions/cache@v6
+        with:
+          path: aria2-next/llvm-mingw-${{ env.LLVM_MINGW_VERSION }}-ucrt-ubuntu-22.04-x86_64
+          key: llvm-mingw-${{ runner.os }}-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
 
       - name: Preserve configured release flags
         if: steps.check.outputs.skip != 'true'
@@ -171,6 +187,7 @@ jobs:
             [ld]=binutils
             [jq]=jq
             [dpkg-architecture]=dpkg-dev
+            [ccache]=ccache
           )
           missing_pkgs=()
           for cmd in "${!pkg_map[@]}"; do
@@ -186,10 +203,15 @@ jobs:
           cd aria2-next
           . packaging/dependencies.env
           . packaging/scripts/common.sh
-          echo "LLVM_MINGW_VERSION=$LLVM_MINGW_VERSION" >> "$GITHUB_ENV"
-          curl_fetch "$LLVM_MINGW_URL" "$LLVM_MINGW_ARCHIVE" "$LLVM_MINGW_SHA256"
-          tar xf "$LLVM_MINGW_ARCHIVE"
-          echo "$PWD/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64/bin" >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$PWD/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
+          if [[ ! -x "$TOOLCHAIN_DIR/bin/x86_64-w64-mingw32-clang" ]]; then
+            echo "LLVM-MinGW cache miss; downloading toolchain"
+            curl_fetch "$LLVM_MINGW_URL" "$LLVM_MINGW_ARCHIVE" "$LLVM_MINGW_SHA256"
+            tar xf "$LLVM_MINGW_ARCHIVE"
+          else
+            echo "LLVM-MinGW toolchain cache hit: $TOOLCHAIN_DIR"
+          fi
+          echo "$TOOLCHAIN_DIR/bin" >> "$GITHUB_PATH"
           cd ..
 
       # ---------- 3. 配置工具链环境变量 ----------
@@ -206,7 +228,40 @@ jobs:
             echo "STRIP=${prefix}-strip"
             echo "OBJDUMP=${prefix}-objdump"
             echo "OPENSSL_OPTS_HASH=$(printf '%s' "$OPENSSL_BUILD_OPTS" | sha256sum | cut -c1-8)"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_MAXSIZE=5G"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
           } >> "$GITHUB_ENV"
+
+      - name: Calculate build cache key
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          {
+            printf '%s\n' "$RUNNER_OS" "$LLVM_MINGW_VERSION" "$LLVM_MINGW_SHA256"
+            printf '%s\n' "$EXPAT_VERSION" "$ZLIB_VERSION" "$NGHTTP2_VERSION"
+            printf '%s\n' "$SQLITE_VERSION" "$OPENSSL_VERSION" "$BOOST_VERSION"
+            printf '%s\n' "$LIBTORRENT_VERSION" "$LIBCURL_VERSION"
+            printf '%s\n' "$CMAKE_BUILD_TYPE" "$ARIA2_BUILD_PROFILE"
+            printf '%s\n' "$RELEASE_CFLAGS" "$RELEASE_CXXFLAGS" "$RELEASE_LDFLAGS"
+            printf '%s\n' "$OPENSSL_BUILD_OPTS"
+          } | sha256sum | cut -c1-20 | {
+            read -r hash
+            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"
+            echo "Build cache configuration hash: $hash"
+          }
+
+      - name: Restore compiler cache
+        if: steps.check.outputs.skip != 'true'
+        id: ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ env.BUILD_CACHE_HASH }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.BUILD_CACHE_HASH }}-
 
       - name: Verify runner tools
         if: steps.check.outputs.skip != 'true'

@@ -737,6 +737,39 @@ jobs:
             || { echo "ERROR: Media.cmake patch anchor not found"; exit 1; }
           echo "Patched Media.cmake: added -DGPAC_ALLOW_UNSAFE_STRFUNC"
 
+          # zlib 1.4 installs its static archive as libzs.a, while GPAC and
+          # the SuperBuild consumers expect the conventional libz.a name.
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          import re
+
+          p = Path("cmake/superbuild/Dependencies.cmake")
+          if not p.exists():
+              raise SystemExit(f"ERROR: {p} not found")
+          s = p.read_text(encoding="utf-8")
+          marker = '''ExternalProject_Add(zlib_project
+            SOURCE_DIR "${ARIA2_VENDOR_ROOT}/zlib"
+            BINARY_DIR "${CMAKE_BINARY_DIR}/vendor/zlib"'''
+          if marker not in s:
+              raise SystemExit("ERROR: zlib_project anchor not found in Dependencies.cmake")
+
+          if "normalize-static-library" not in s:
+              pattern = re.compile(r'(ExternalProject_Add\(zlib_project\n.*?\n  TEST_COMMAND ""\))', re.DOTALL)
+              step = """ExternalProject_Add_Step(zlib_project normalize-static-library
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+              "${ARIA2_DEPENDENCY_PREFIX}/lib/libzs.a"
+              "${ARIA2_DEPENDENCY_PREFIX}/lib/libz.a"
+            DEPENDEES install
+            ALWAYS TRUE)"""
+              s2, count = pattern.subn(lambda m: m.group(1) + "\n\n" + step, s, count=1)
+              if count != 1:
+                  raise SystemExit(f"ERROR: expected one zlib_project block, found {count}")
+              p.write_text(s2, encoding="utf-8")
+              print("Patched Dependencies.cmake: normalize libzs.a to libz.a after zlib install")
+          else:
+              print("Skipped: zlib static-library normalization already present")
+          PYEOF
+
           python3 - <<'PYEOF'
           from pathlib import Path
 

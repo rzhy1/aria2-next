@@ -988,7 +988,7 @@ jobs:
           check_version Boost "$BOOST_VERSION" "$(read_boost)"
           check_version libtorrent "$LIBTORRENT_VERSION" "$(read_libtorrent)"
           check_version libcurl "$LIBCURL_VERSION" "$(sed -nE 's/^#[[:space:]]*define[[:space:]]+LIBCURL_VERSION[[:space:]]+"([^"]+)".*/\1/p' "$INC/curl/curlver.h" | head -n1)"
-          CURL_STATIC_LIB=$(find build/release/dependencies/lib -maxdepth 1 -type f \( -name 'libcurl.a' -o -name 'libcurl*.a' \) -print -quit)
+          CURL_STATIC_LIB=$(find build/release/dependencies/lib -maxdepth 1 -type f -name 'libcurl*.a' -print -quit)
           if [[ -z "$CURL_STATIC_LIB" ]]; then
             echo "::error::Installed static libcurl archive not found under build/release/dependencies/lib"
             exit 1

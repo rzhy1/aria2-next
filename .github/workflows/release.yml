@@ -872,7 +872,7 @@ jobs:
               find third_party/curl -path "*/curlver.h" -print | head -n 10
               return 1
             fi
-            sed -nE 's/^#[[:space:]]*define[[:space:]]+LIBCURL_VERSION[[:space:]]+"([^"]+)".*/\\1/p' "$header" | head -n1
+            sed -nE 's/^#[[:space:]]*define[[:space:]]+LIBCURL_VERSION[[:space:]]+"([^"]+)".*/\1/p' "$header" | head -n1
           }
 
           check_version() {

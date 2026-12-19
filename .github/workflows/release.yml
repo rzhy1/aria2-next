@@ -486,7 +486,11 @@ jobs:
           env_file = Path("packaging/dependencies.env")
           if env_file.exists():
               s = env_file.read_text(encoding="utf-8")
-              s = re.sub(r'^EXPAT_VERSION=.*              s = re.sub(r'^OPENSSL_VERSION=.*$',    f'OPENSSL_VERSION={OPENSSL_VERSION}',       s, flags=re.M)
+              s = re.sub(r'^EXPAT_VERSION=[^\n]*', f'EXPAT_VERSION={EXPAT_VERSION}', s, flags=re.M)
+              s = re.sub(r'^ZLIB_VERSION=[^\n]*', f'ZLIB_VERSION={ZLIB_VERSION}', s, flags=re.M)
+              s = re.sub(r'^NGHTTP2_VERSION=[^\n]*', f'NGHTTP2_VERSION={NGHTTP2_VERSION}', s, flags=re.M)
+              s = re.sub(r'^SQLITE_VERSION=[^\n]*', f'SQLITE_VERSION={SQLITE_VERSION}', s, flags=re.M)
+              s = re.sub(r'^OPENSSL_VERSION=.*$',    f'OPENSSL_VERSION={OPENSSL_VERSION}',       s, flags=re.M)
               s = re.sub(r'^BOOST_VERSION=.*$',      f'BOOST_VERSION={BOOST_VERSION}',           s, flags=re.M)
               s = re.sub(r'^LIBTORRENT_VERSION=.*$', f'LIBTORRENT_VERSION={LIBTORRENT_VERSION}', s, flags=re.M)
               env_file.write_text(s, encoding="utf-8")

@@ -121,6 +121,7 @@ jobs:
 
       - name: Read LLVM-MinGW version
         if: steps.check.outputs.skip != 'true'
+        id: llvm-version
         working-directory: aria2-next
         run: |
           . packaging/dependencies.env
@@ -132,14 +133,14 @@ jobs:
             echo "::error::Unable to derive LLVM-MinGW directory from archive: $LLVM_MINGW_ARCHIVE"
             exit 1
           fi
-          echo "LLVM_MINGW_DIR=$LLVM_MINGW_DIR" >> "$GITHUB_ENV"
+          echo "llvm_mingw_dir=$LLVM_MINGW_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Restore LLVM-MinGW toolchain cache
         if: steps.check.outputs.skip != 'true'
         id: llvm-cache
         uses: actions/cache@v6
         with:
-          path: aria2-next/${{ env.LLVM_MINGW_DIR }}
+          path: aria2-next/${{ steps.llvm-version.outputs.llvm_mingw_dir }}
           key: llvm-mingw-${{ runner.os }}-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
 
       - name: Preserve configured release flags
@@ -896,8 +897,6 @@ jobs:
           build_status=${PIPESTATUS[0]}
           set -e
 
-          ccache --show-stats || true
-
           if [[ "$build_status" -ne 0 ]]; then
             echo "::group::GPAC configure diagnostics"
             while IFS= read -r -d '' log_file; do
@@ -976,7 +975,7 @@ jobs:
             echo "::error::Installed static libcurl archive not found under build/release/dependencies/lib"
             exit 1
           fi
-          echo "Verified installed libcurl archive: $CURL_STATIC_LIB"
+          echo "Verified installed libcurl archive: $CURL_STATIC_LIB""
 
           echo
           echo "===== Final executable DLL imports ====="

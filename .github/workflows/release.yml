@@ -621,9 +621,9 @@ jobs:
           if not targets.exists():
               raise SystemExit("ERROR: cmake/modules/Targets.cmake not found")
           t = targets.read_text(encoding="utf-8")
-          source_line = '  "\${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/src/to_chars.cpp")'
+          source_line = '  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/src/to_chars.cpp")'
           if "third_party/boost/libs/charconv/src/to_chars.cpp" not in t:
-              glob_anchor = 'list(REMOVE_ITEM ARIA2_SOURCES "\${CMAKE_CURRENT_SOURCE_DIR}/src/app/Main.cc")'
+              glob_anchor = 'list(REMOVE_ITEM ARIA2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/app/Main.cc")'
               if glob_anchor not in t:
                   raise SystemExit("ERROR: Targets.cmake ARIA2_SOURCES anchor not found")
               t = t.replace(
@@ -631,8 +631,8 @@ jobs:
                   glob_anchor + "\nlist(APPEND ARIA2_SOURCES\n" + source_line + "\n)",
                   1
               )
-          include_anchor = '  "\${ARIA2_BOOST_ROOT}")'
-          charconv_include = '  "\${ARIA2_BOOST_ROOT}"\n  "\${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/include")'
+          include_anchor = '  "${ARIA2_BOOST_ROOT}")'
+          charconv_include = '  "${ARIA2_BOOST_ROOT}"\n  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/include")'
           if "third_party/boost/libs/charconv/include" not in t:
               if include_anchor not in t:
                   raise SystemExit("ERROR: Targets.cmake Boost include anchor not found")
@@ -698,7 +698,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         working-directory: aria2-next
         run: |
-          sed -i 's|^set(media_cflags "\${CMAKE_C_FLAGS}")|set(media_cflags "\${CMAKE_C_FLAGS} -DGPAC_ALLOW_UNSAFE_STRFUNC")|' \
+          sed -i 's|^set(media_cflags "${CMAKE_C_FLAGS}")|set(media_cflags "${CMAKE_C_FLAGS} -DGPAC_ALLOW_UNSAFE_STRFUNC")|' \
             cmake/superbuild/Media.cmake
           grep -q 'GPAC_ALLOW_UNSAFE_STRFUNC' cmake/superbuild/Media.cmake \
             || { echo "ERROR: Media.cmake patch anchor not found"; exit 1; }

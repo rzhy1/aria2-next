@@ -43,3 +43,5 @@ jobs:
             -ignore 'label "ubuntu-26.04" is unknown' \
             -ignore 'shellcheck reported issue' \
             .github/workflows/release.yml
+      - name: Confirm validation completed
+        run: echo "Latest release workflow validation completed"

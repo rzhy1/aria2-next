@@ -508,7 +508,7 @@ jobs:
           NGHTTP2_URL    = f"https://github.com/nghttp2/nghttp2/releases/download/v{NGHTTP2_VERSION}/nghttp2-{NGHTTP2_VERSION}.tar.gz"
           SQLITE_URL     = f"https://www.sqlite.org/{SQLITE_URL_YEAR}/sqlite-autoconf-{SQLITE_VERSION_NUM}.tar.gz"
           OPENSSL_URL    = f"https://github.com/openssl/openssl/releases/download/openssl-{OPENSSL_VERSION}/openssl-{OPENSSL_VERSION}.tar.gz"
-          BOOST_URL      = f"https://archives.boost.io/release/{BOOST_VERSION}/source/boost_{BOOST_VERSION.replace('.', '_')}.tar.gz"
+          BOOST_URL      = f"https://github.com/boostorg/boost/releases/download/boost-{BOOST_VERSION}/boost-{BOOST_VERSION}-b2-nodocs.tar.xz"
           LIBTORRENT_URL = f"https://github.com/arvidn/libtorrent/releases/download/v{LIBTORRENT_VERSION}/libtorrent-rasterbar-{LIBTORRENT_VERSION}.tar.gz"
           LIBCURL_URL     = f"https://curl.se/download/curl-{LIBCURL_VERSION}.tar.xz"
 
@@ -523,6 +523,32 @@ jobs:
                       ["curl", "-fSL", "--connect-timeout", "15", "--max-time", "300", "--retry", "3", "--retry-delay", "2", "-A", "Mozilla/5.0 (CI-Build)", "-o", archive_path, url],
                       check=True
                   )
+
+                  if target_dir == "third_party/boost":
+                      # Verify the official GitHub release sidecar before extracting Boost.
+                      checksum_path = archive_path + ".sha256"
+                      try:
+                          subprocess.run(
+                              ["curl", "-fSL", "--connect-timeout", "15", "--max-time", "60",
+                               "--retry", "3", "--retry-delay", "2", "-o", checksum_path, url + ".sha256"],
+                              check=True
+                          )
+                          checksum_text = Path(checksum_path).read_text(encoding="utf-8")
+                          match = re.search(r"(?i)\\b[0-9a-f]{64}\\b", checksum_text)
+                          if not match:
+                              raise RuntimeError(f"Unable to parse Boost SHA256 sidecar: {checksum_text!r}")
+                          expected_sha = match.group(0).lower()
+                          actual_sha = subprocess.check_output(
+                              ["sha256sum", archive_path], text=True
+                          ).split()[0].lower()
+                          if actual_sha != expected_sha:
+                              raise RuntimeError(
+                                  f"Boost archive SHA256 mismatch: expected {expected_sha}, got {actual_sha}"
+                              )
+                          print(f"[SUCCESS] Boost archive SHA256 verified: {actual_sha}")
+                      finally:
+                          if os.path.exists(checksum_path):
+                              os.remove(checksum_path)
 
                   if os.path.exists(target_dir):
                       shutil.rmtree(target_dir)

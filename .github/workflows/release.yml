@@ -127,6 +127,8 @@ jobs:
           . packaging/dependencies.env
           echo "LLVM_MINGW_VERSION=$LLVM_MINGW_VERSION" >> "$GITHUB_ENV"
           echo "LLVM_MINGW_SHA256=$LLVM_MINGW_SHA256" >> "$GITHUB_ENV"
+          echo "llvm_mingw_version=$LLVM_MINGW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "llvm_mingw_sha256=$LLVM_MINGW_SHA256" >> "$GITHUB_OUTPUT"
           LLVM_MINGW_DIR="${LLVM_MINGW_ARCHIVE%.tar.xz}"
           LLVM_MINGW_DIR="${LLVM_MINGW_DIR%.tar.gz}"
           if [[ -z "$LLVM_MINGW_DIR" || "$LLVM_MINGW_DIR" == "$LLVM_MINGW_ARCHIVE" ]]; then
@@ -142,7 +144,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: aria2-next/${{ steps.llvm_version.outputs.llvm_mingw_dir }}
-          key: llvm-mingw-${{ runner.os }}-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
+          key: llvm-mingw-${{ runner.os }}-${{ steps.llvm_version.outputs.llvm_mingw_version }}-${{ steps.llvm_version.outputs.llvm_mingw_sha256 }}
 
       - name: Preserve configured release flags
         if: steps.check.outputs.skip != 'true'
@@ -228,6 +230,7 @@ jobs:
       # ---------- 3. 配置工具链环境变量 ----------
       - name: Configure toolchain
         if: steps.check.outputs.skip != 'true'
+        id: configure_toolchain
         run: |
           prefix=x86_64-w64-mingw32
           {
@@ -247,9 +250,11 @@ jobs:
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
           } >> "$GITHUB_ENV"
+          echo "openssl_opts_hash=$OPENSSL_CONFIG_HASH" >> "$GITHUB_OUTPUT"
 
       - name: Calculate build cache key
         if: steps.check.outputs.skip != 'true'
+        id: build_cache_key
         run: |
           {
             printf '%s\n' "$RUNNER_OS" "$LLVM_MINGW_VERSION" "$LLVM_MINGW_SHA256"
@@ -262,6 +267,7 @@ jobs:
           } | sha256sum | cut -c1-20 | {
             read -r hash
             echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"
+            echo "build_cache_hash=$hash" >> "$GITHUB_OUTPUT"
             echo "Build cache configuration hash: $hash"
           }
 
@@ -271,9 +277,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .ccache
-          key: ccache-${{ runner.os }}-${{ env.BUILD_CACHE_HASH }}-${{ github.run_id }}
+          key: ccache-${{ runner.os }}-${{ steps.build_cache_key.outputs.build_cache_hash }}-${{ github.run_id }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ env.BUILD_CACHE_HASH }}-
+            ccache-${{ runner.os }}-${{ steps.build_cache_key.outputs.build_cache_hash }}-
 
       - name: Verify runner tools
         if: steps.check.outputs.skip != 'true'
@@ -287,7 +293,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: aria2-next/prebuilt-openssl
-          key: openssl-${{ runner.os }}-${{ env.OPENSSL_VERSION }}-llvm-${{ env.LLVM_MINGW_VERSION }}-${{ env.OPENSSL_OPTS_HASH }}
+          key: openssl-${{ runner.os }}-${{ env.OPENSSL_VERSION }}-llvm-${{ steps.llvm_version.outputs.llvm_mingw_version }}-${{ steps.configure_toolchain.outputs.openssl_opts_hash }}
 
       # ---------- 4. 预编译依赖并打通 SuperBuild ----------
       - name: Pre-build OpenSSL & nghttp2 & SQLite, patch SuperBuild

@@ -42,9 +42,9 @@ jobs:
       RELEASE_LDFLAGS: "-static -Wl,--gc-sections -flto=thin"
 
       # OpenSSL 裁剪及优化参数（同时参与缓存 Key 哈希计算）
+      # 保留 legacy 算法，兼容 BitTorrent MSE/PE 所需的传统加密算法。
       OPENSSL_BUILD_OPTS: >-
         no-shared no-module no-tests no-docs no-apps no-autoload-config
-        # Keep legacy algorithms required by BitTorrent MSE/PE compatibility.
         enable-legacy
         no-comp no-psk no-nextprotoneg
         no-cmp no-dgram no-cms no-ts no-ct no-srp no-srtp
@@ -257,8 +257,7 @@ jobs:
             printf '%s\n' "$OPENSSL_BUILD_OPTS"
           } | sha256sum | cut -c1-20 | {
             read -r hash
-            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"            echo "Build cache configuration hash: $hash"
-          }
+            echo "BUILD_CACHE_HASH=$hash" >> "$GITHUB_ENV"            echo "Build cache configuration hash: $hash"          }
 
       - name: Restore compiler cache
         if: steps.check.outputs.skip != 'true'
@@ -517,8 +516,7 @@ jobs:
                   os.makedirs(target_dir, exist_ok=True)
 
                   tar_flag = "-xJf" if url.endswith(".tar.xz") else "-xzf"                  cmd = ["tar", tar_flag, archive_path, "-C", target_dir, "--strip-components=1"]
-                  if sub_path:
-                      # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
+                  if sub_path:                      # 读取首个有效归档条目定位顶层目录（跳过 pax_global_header），避免深层路径误匹配
                       with tarfile.open(archive_path, "r:*") as tf:
                           first = None
                           while True:
@@ -777,8 +775,7 @@ jobs:
                   'find_package(OpenSSL ${ARIA2_MIN_OPENSSL_VERSION}',
                   'find_package(OpenSSL'              )
               if t != before:
-                  dep_mod.write_text(t, encoding="utf-8")
-                  print("Patched cmake/modules/Dependencies.cmake (removed OpenSSL version pin)")
+                  dep_mod.write_text(t, encoding="utf-8")                  print("Patched cmake/modules/Dependencies.cmake (removed OpenSSL version pin)")
               else:
                   print("Skipped: OpenSSL version pin already removed or anchor not found")
           else:

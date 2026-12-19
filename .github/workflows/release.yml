@@ -615,6 +615,40 @@ jobs:
                   raise SystemExit(f"ERROR: H1 self-check failed, missing: {marker}")
           print("H1 self-check passed")
 
+          # Boost.Charconv 1.93 ships floating-point to_chars as a separately
+          # compiled source file. Add its implementation to aria2_core.
+          targets = Path("cmake/modules/Targets.cmake")
+          if not targets.exists():
+              raise SystemExit("ERROR: cmake/modules/Targets.cmake not found")
+          t = targets.read_text(encoding="utf-8")
+          source_line = '  "\${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/src/to_chars.cpp")'
+          if "third_party/boost/libs/charconv/src/to_chars.cpp" not in t:
+              glob_anchor = 'list(REMOVE_ITEM ARIA2_SOURCES "\${CMAKE_CURRENT_SOURCE_DIR}/src/app/Main.cc")'
+              if glob_anchor not in t:
+                  raise SystemExit("ERROR: Targets.cmake ARIA2_SOURCES anchor not found")
+              t = t.replace(
+                  glob_anchor,
+                  glob_anchor + "\nlist(APPEND ARIA2_SOURCES\n" + source_line + "\n)",
+                  1
+              )
+          include_anchor = '  "\${ARIA2_BOOST_ROOT}")'
+          charconv_include = '  "\${ARIA2_BOOST_ROOT}"\n  "\${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost/libs/charconv/include")'
+          if "third_party/boost/libs/charconv/include" not in t:
+              if include_anchor not in t:
+                  raise SystemExit("ERROR: Targets.cmake Boost include anchor not found")
+              t = t.replace(include_anchor, charconv_include, 1)
+          definition_anchor = '  BOOST_JSON_NO_LIB\n'
+          if "BOOST_CHARCONV_NO_LIB" not in t:
+              if definition_anchor not in t:
+                  raise SystemExit("ERROR: Targets.cmake compile-definition anchor not found")
+              t = t.replace(definition_anchor, definition_anchor + "  BOOST_CHARCONV_NO_LIB\n", 1)
+          if "third_party/boost/libs/charconv/src/to_chars.cpp" not in t or \
+             "third_party/boost/libs/charconv/include" not in t or \
+             "BOOST_CHARCONV_NO_LIB" not in t:
+              raise SystemExit("ERROR: Boost.Charconv integration self-check failed")
+          targets.write_text(t, encoding="utf-8")
+          print("Patched Targets.cmake: compile Boost.Charconv floating-point to_chars implementation")
+
           if "-DCURL_USE_SCHANNEL=ON" in s2 and "-DCURL_USE_OPENSSL=OFF" in s2:
               print("H2 skipped by design: keeping official Windows Schannel cURL backend")
 

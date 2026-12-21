@@ -61,7 +61,7 @@ jobs:
       # 依赖版本号（统一在此修改）
       EXPAT_VERSION: "2.11.0"
       ZLIB_VERSION: "1.4"
-      NGHTTP2_VERSION: "1.71.0"
+      NGHTTP2_VERSION: "1.72.0"
       SQLITE_VERSION: "3.55.0"
       SQLITE_VERSION_NUM: "3550000"
       # SQLite 官方归档 URL 按发布年份分目录；升级版本时同步确认年份。
